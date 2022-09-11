@@ -12,6 +12,75 @@ Testcontainers .NET supports various configurations to set up your test environm
 | `ryuk.container.image`  | `TESTCONTAINERS_RYUK_CONTAINER_IMAGE`  | The Ryuk (resource reaper) Docker image.                                                        |
 | `hub.image.name.prefix` | `TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX` | The name to substitute the Docker Hub image name ([image name substitution][90988fee]).         |
 
+## Enable Logging
+
+To enable logging, set the `TestcontainersSettings.Logger` property to an instance of an `ILogger` implementation. Either use your implementation or choose one of the common third-party providers.
+
+### xUnit.net
+
+The xUnit.net decorates are a convenient way to initialize your test environment just before the first test run. This includes logging. Configure your third-party provider as for any other .NET application, e.g. through the file or environment variables configuration provider. Set up and tear down your test environment with help of `Microsoft.Extensions.Hosting` that encapsulates resources and lifetime functionalities:
+
+```csharp
+// Runs once before the first test.
+[CollectionDefinition(nameof(SetUpTearDown))]
+public sealed class SetUpTearDown : IClassFixture<SetUpTearDown>, IAsyncLifetime, IDisposable
+{
+  private readonly IHost host = Host
+    .CreateDefaultBuilder()
+    .ConfigureServices(serviceCollection =>
+    {
+      serviceCollection.AddSingleton<ILoggerFactory, CustomSerilogLoggerFactory>();
+      serviceCollection.AddHostedService<CustomConfiguration>();
+    })
+    .Build();
+
+  public Task InitializeAsync()
+  {
+    return this.host.StartAsync();
+  }
+
+  public Task DisposeAsync()
+  {
+    return this.host.StopAsync();
+  }
+
+  public void Dispose()
+  {
+    this.host.Dispose();
+  }
+}
+
+// Sets the logger instance.
+public sealed class CustomConfiguration : IHostedService
+{
+  public CustomConfiguration(ILogger<CustomConfiguration> logger)
+  {
+    TestcontainersSettings.Logger = logger;
+  }
+
+  public Task StartAsync(CancellationToken cancellationToken)
+  {
+    return Task.CompletedTask;
+  }
+
+  public Task StopAsync(CancellationToken cancellationToken)
+  {
+    return Task.CompletedTask;
+  }
+}
+
+// Assigns the test class to the SetUpTearDown collection.
+[Collection(nameof(SetUpTearDown))]
+public sealed class Logger
+{
+  [Fact]
+  public void Initialized()
+  {
+    Assert.IsType<Logger<CustomConfiguration>>(TestcontainersSettings.Logger);
+  }
+}
+```
+
 [c7974896]: https://docs.oracle.com/cd/E23095_01/Platform.93/ATGProgGuide/html/s0204propertiesfileformat01.html
 [e18c0570]: https://docs.gitlab.com/ee/ci/docker/using_docker_images.html#use-statically-defined-credentials
 [90988fee]: https://www.testcontainers.org/features/image_name_substitution
